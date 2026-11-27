@@ -246,7 +246,7 @@ export default async function DashboardPage({
           <CardContent>
             {topCustomers.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                Nenhuma venda no período.
+                Nenhuma venda vinculada a cliente no período.
               </p>
             ) : (
               <ul className="divide-y">

@@ -1,4 +1,4 @@
-import { getWorkspaceDb } from "@/server/tenant/context";
+import { getScopedDb, getWorkspaceDb } from "@/server/tenant/context";
 import {
   startOfDay,
   endOfDay,
@@ -74,7 +74,7 @@ export async function getFilterOptions() {
 export type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
 
 export async function getDashboardData(filters: DashboardFilters) {
-  const db = await getWorkspaceDb();
+  const { db, workspaceId } = await getScopedDb();
   const from = startOfDay(filters.from);
   const to = endOfDay(filters.to);
 
@@ -102,9 +102,10 @@ export async function getDashboardData(filters: DashboardFilters) {
       status: true,
       paidAt: true,
       totalCents: true,
-      customerId: true,
-      customerName: true,
-      customer: { select: { sector: true } },
+      customer: {
+        where: { workspaceId },
+        select: { id: true, name: true, sector: true },
+      },
       installments: { select: { amountCents: true, paidAt: true } },
       items: {
         select: {
@@ -321,17 +322,18 @@ export async function getDashboardData(filters: DashboardFilters) {
       mixMap.set(key, cur);
     }
 
-    const cid = sale.customerId ?? "__none__";
-    const cname = sale.customerName ?? "Sem identificação";
-    const cc = customerMap.get(cid) ?? {
-      name: cname,
-      sector: sale.customer?.sector ?? null,
-      revenue: 0,
-      count: 0,
-    };
-    cc.revenue += saleRevenue;
-    cc.count += 1;
-    customerMap.set(cid, cc);
+    const customer = sale.customer;
+    if (customer) {
+      const entry = customerMap.get(customer.id) ?? {
+        name: customer.name,
+        sector: customer.sector,
+        revenue: 0,
+        count: 0,
+      };
+      entry.revenue += saleRevenue;
+      entry.count += 1;
+      customerMap.set(customer.id, entry);
+    }
   }
 
   const totalRevenue = paidRevenue + forecastRevenue;

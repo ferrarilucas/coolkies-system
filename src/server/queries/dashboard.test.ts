@@ -6,6 +6,7 @@ import { scopedDb } from "@/server/tenant/extension";
 const context = { workspaceId: "" };
 
 vi.mock("@/server/tenant/context", () => ({
+  getScopedDb: async () => ({ db: scopedDb(context.workspaceId), workspaceId: context.workspaceId }),
   getWorkspaceDb: async () => scopedDb(context.workspaceId),
 }));
 
@@ -16,6 +17,34 @@ describe("getDashboardData — custo de produção + revenda combinados", () => 
     await resetDb();
     const workspace = await createWorkspace("Confeitaria Dashboard");
     context.workspaceId = workspace.id;
+  });
+
+  it("agrupa por cadastro, usa o nome atual e preserva a receita das vendas avulsas", async () => {
+    const workspaceId = context.workspaceId;
+    const first = await testDb.customer.create({ data: { workspaceId, name: "Ana", sector: "Loja" } });
+    const second = await testDb.customer.create({ data: { workspaceId, name: "Ana" } });
+    const soldAt = new Date("2026-11-05T12:00:00");
+    await testDb.sale.createMany({ data: [
+      { workspaceId, soldAt, customerId: first.id, customerName: "Nome antigo", totalCents: 500 },
+      { workspaceId, soldAt, customerId: first.id, customerName: "Outro nome", totalCents: 400 },
+      { workspaceId, soldAt, customerId: second.id, totalCents: 200 },
+      { workspaceId, soldAt: new Date("2026-10-30T12:00:00"), customerName: "Nádia", totalCents: 1770 },
+      { workspaceId, soldAt: new Date("2026-11-03T12:00:00"), customerName: "Vanessa Passos", totalCents: 590 },
+      { workspaceId, soldAt, totalCents: 9000 },
+    ] });
+    await backfillSaleInstallments();
+
+    const ranking = [
+      { name: "Ana", sector: "Loja", count: 2, revenueCents: 900, avgTicketCents: 450 },
+      { name: "Ana", sector: null, count: 1, revenueCents: 200, avgTicketCents: 200 },
+    ];
+    const to = new Date("2026-11-27T12:00:00");
+    const lastThirtyDays = await getDashboardData({ from: new Date("2026-10-29T12:00:00"), to, status: "ALL" });
+    const monthToDate = await getDashboardData({ from: new Date("2026-11-01T12:00:00"), to, status: "ALL" });
+    expect(lastThirtyDays.topCustomers).toEqual(ranking);
+    expect(lastThirtyDays.kpis).toMatchObject({ salesCount: 6, paidRevenueCents: 12460 });
+    expect(monthToDate.topCustomers).toEqual(ranking);
+    expect(monthToDate.kpis).toMatchObject({ salesCount: 5, paidRevenueCents: 10690 });
   });
 
   it("soma productionCogs e resaleCogs numa venda com os dois tipos de item, sem contagem dupla", async () => {
