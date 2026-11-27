@@ -27,6 +27,7 @@ type RowActionsProps = {
   deleteTitle: string;
   deleteDescription: React.ReactNode;
   deleteSuccessMessage: string;
+  deleteBlockedReason?: string;
   onDelete: () => Promise<{ ok: boolean; error?: string | null }>;
 };
 
@@ -37,6 +38,7 @@ export function RowActions({
   deleteTitle,
   deleteDescription,
   deleteSuccessMessage,
+  deleteBlockedReason,
   onDelete,
 }: RowActionsProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -85,9 +87,10 @@ export function RowActions({
           <DropdownMenuItem
             onSelect={() => setConfirmOpen(true)}
             className="text-destructive focus:text-destructive"
+            disabled={!!deleteBlockedReason}
           >
             <Trash2 />
-            Excluir
+            {deleteBlockedReason ?? "Excluir"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

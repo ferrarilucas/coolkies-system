@@ -5,6 +5,7 @@ import { z } from "zod";
 import { writeBlocked, getScopedDb } from "@/server/tenant/context";
 import { StockMovementType } from "@prisma/client";
 import { parsePaymentChoice, planPayment, type PaymentFields } from "@/lib/installments";
+import { CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, isSaleCustomerLinkError, requireSaleCustomer, SaleCustomerError } from "@/server/sales/customer";
 import { syncSaleSummary, toPlans, writeInstallments } from "@/server/sales/installments";
 import { allocate, allocationMatches, type ExpectedPartial, type ExpectedRow, type RemainderChoice } from "@/lib/partial-payment";
 import {
@@ -74,8 +75,8 @@ export async function createSale(formData: FormData): Promise<ActionResult<{ id:
   const blocked = await writeBlocked();
   if (blocked) return blocked;
 
-  const customerId = String(formData.get("customerId") ?? "").trim() || null;
-  const customerName = String(formData.get("customerName") ?? "").trim() || null;
+  const customerId = String(formData.get("customerId") ?? "").trim();
+  if (!customerId) return { ok: false, error: CUSTOMER_REQUIRED };
   const soldAtRaw = String(formData.get("soldAt") ?? "").trim();
   const soldAt = soldAtRaw ? new Date(`${soldAtRaw}T12:00:00`) : new Date();
   const notes = String(formData.get("notes") ?? "").trim() || null;
@@ -104,11 +105,12 @@ export async function createSale(formData: FormData): Promise<ActionResult<{ id:
 
   try {
     const sale = await db.$transaction(async (tx) => {
+      const customer = await requireSaleCustomer(tx, workspaceId, customerId);
       const created = await tx.sale.create({
         data: {
           userId,
           customerId,
-          customerName,
+          customerName: customer.name,
           soldAt,
           notes,
           discountType,
@@ -136,8 +138,11 @@ export async function createSale(formData: FormData): Promise<ActionResult<{ id:
 
     revalidatePath("/sales");
     revalidatePath("/stock");
+    revalidatePath("/dashboard");
     return { ok: true, data: { id: sale.id } };
   } catch (e) {
+    if (e instanceof SaleCustomerError) return { ok: false, error: e.message };
+    if (isSaleCustomerLinkError(e)) return { ok: false, error: CUSTOMER_NOT_FOUND };
     console.error("createSale error:", e);
     return { ok: false, error: "Erro ao registrar venda." };
   }
@@ -150,8 +155,8 @@ export async function updateSale(id: string, formData: FormData): Promise<Action
   const blocked = await writeBlocked();
   if (blocked) return blocked;
 
-  const customerId = String(formData.get("customerId") ?? "").trim() || null;
-  const customerName = String(formData.get("customerName") ?? "").trim() || null;
+  const customerId = String(formData.get("customerId") ?? "").trim();
+  if (!customerId) return { ok: false, error: CUSTOMER_REQUIRED };
   const soldAtRaw = String(formData.get("soldAt") ?? "").trim();
   const soldAt = soldAtRaw ? new Date(`${soldAtRaw}T12:00:00`) : new Date();
   const notes = String(formData.get("notes") ?? "").trim() || null;
@@ -177,6 +182,11 @@ export async function updateSale(id: string, formData: FormData): Promise<Action
   try {
     const plan = await db.$transaction(async (tx) => {
       await lockSales(tx, workspaceId, [id]);
+      const customer = await requireSaleCustomer(tx, workspaceId, customerId);
+      const previousSale = await tx.sale.findFirstOrThrow({
+        where: { id, workspaceId },
+        select: { customerId: true },
+      });
       const existing = await tx.saleInstallment.findMany({ where: { saleId: id }, orderBy: { number: "asc" } });
       const planned = planPayment(choice, totalCents, toPlans(existing), new Date());
       if (!planned.ok) return planned;
@@ -186,7 +196,7 @@ export async function updateSale(id: string, formData: FormData): Promise<Action
         where: { id },
         data: {
           customerId,
-          customerName,
+          ...(previousSale.customerId !== customerId ? { customerName: customer.name } : {}),
           soldAt,
           notes,
           discountType,
@@ -214,8 +224,11 @@ export async function updateSale(id: string, formData: FormData): Promise<Action
 
     revalidatePath("/sales");
     revalidatePath("/stock");
+    revalidatePath("/dashboard");
     return { ok: true };
   } catch (e) {
+    if (e instanceof SaleCustomerError) return { ok: false, error: e.message };
+    if (isSaleCustomerLinkError(e)) return { ok: false, error: CUSTOMER_NOT_FOUND };
     console.error("updateSale error:", e);
     return { ok: false, error: "Erro ao atualizar venda." };
   }

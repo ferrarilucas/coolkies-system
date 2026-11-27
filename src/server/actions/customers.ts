@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
 import { writeBlocked, getScopedDb } from "@/server/tenant/context";
 import type { CustomerSummary } from "@/server/queries/customers";
 
@@ -56,6 +57,7 @@ export async function updateCustomer(
   try {
     await db.customer.update({ where: { id }, data: { name, email, phone, sector, notes } });
     revalidatePath("/customers");
+    revalidatePath("/dashboard");
     return { ok: true };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "";
@@ -70,11 +72,17 @@ export async function deleteCustomer(id: string): Promise<ActionResult> {
   const { db } = await getScopedDb();
   const blocked = await writeBlocked();
   if (blocked) return blocked;
+  const linkedSalesError = "Este cliente tem vendas vinculadas e não pode ser excluído.";
   try {
+    const sale = await db.sale.findFirst({ where: { customerId: id }, select: { id: true } });
+    if (sale) return { ok: false, error: linkedSalesError };
     await db.customer.delete({ where: { id } });
     revalidatePath("/customers");
     return { ok: true };
-  } catch {
-    return { ok: false, error: "Não foi possível excluir. Verifique se há vendas vinculadas." };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      return { ok: false, error: linkedSalesError };
+    }
+    return { ok: false, error: "Não foi possível excluir o cliente." };
   }
 }

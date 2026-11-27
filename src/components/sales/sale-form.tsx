@@ -450,6 +450,10 @@ export function SaleForm({ saleId, catalog, initial }: Props) {
   const previewHasPaid = previewOpen.length < installmentPreview.length;
 
   function handleSubmit() {
+    if (!customer) {
+      toast.error("Selecione um cliente cadastrado para a venda.");
+      return;
+    }
     if (filledLines.length === 0) {
       toast.error("Adicione pelo menos um produto.");
       return;
@@ -475,8 +479,7 @@ export function SaleForm({ saleId, catalog, initial }: Props) {
     }
 
     const fd = new FormData();
-    fd.set("customerId", customer?.id ?? "");
-    fd.set("customerName", customer?.name ?? "");
+    fd.set("customerId", customer.id);
     fd.set("soldAt", soldAt);
     fd.set("notes", notes);
     fd.set("status", payStatus === "PAID" ? "PAID" : "PENDING");
@@ -525,7 +528,7 @@ export function SaleForm({ saleId, catalog, initial }: Props) {
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2" data-tour="sale-customer">
             <Label>
-              Cliente <span className="text-muted-foreground">(opcional)</span>
+              Cliente <span className="text-muted-foreground">(obrigatório)</span>
             </Label>
             <CustomerCombobox value={customer} onChange={setCustomer} />
           </div>

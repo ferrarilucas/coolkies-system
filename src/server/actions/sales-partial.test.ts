@@ -810,6 +810,7 @@ describe("receivePayment", () => {
       remainder: { mode: "NEW_DATE", dueDate: "2026-12-10" },
     });
     const fd = new FormData();
+    fd.set("customerId", (await testDb.customer.create({ data: { name: "Ana", workspaceId: context.workspaceId } })).id);
     fd.set("soldAt", "2026-10-09");
     fd.set(
       "items",
@@ -864,6 +865,7 @@ describe("receivePayment", () => {
       parcels: [{ amountCents: 5000, dueDate: due(10) }],
     });
     const fd = new FormData();
+    fd.set("customerId", (await testDb.customer.create({ data: { name: "Ana", workspaceId: context.workspaceId } })).id);
     fd.set("soldAt", "2026-10-09");
     fd.set(
       "items",
@@ -908,6 +910,7 @@ describe("receivePayment", () => {
         parcels: [{ amountCents: 5000, dueDate: due(10) }],
       });
       const fd = new FormData();
+      fd.set("customerId", (await testDb.customer.create({ data: { name: "Ana", workspaceId: context.workspaceId } })).id);
       fd.set("soldAt", "2026-10-09");
       fd.set(
         "items",

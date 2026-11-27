@@ -153,7 +153,7 @@ function saleSteps(parcelada: boolean): TourStepDef[] {
       id: "cliente",
       target: "sale-customer",
       title: "Cliente",
-      content: "Escolha quem comprou. É opcional, mas ajuda a saber quem deve.",
+      content: "Selecione ou crie o cadastro de quem comprou para registrar a venda.",
       side: "bottom",
       advance: { on: "next" },
     },

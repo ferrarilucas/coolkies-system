@@ -3,6 +3,7 @@ import { StockMovementType } from "@prisma/client";
 import { getMcpWorkspaceContext, assertMcpCanWrite, mcpErrorResponse } from "@/server/tenant/mcp-context";
 import { MAX_INSTALLMENTS, parsePaymentChoice, planPayment } from "@/lib/installments";
 import { writeInstallments } from "@/server/sales/installments";
+import { CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, isSaleCustomerLinkError, requireSaleCustomer, SaleCustomerError } from "@/server/sales/customer";
 import { buildSalesWhere, computeSalesSummary, type SalesFilters } from "@/server/queries/sales";
 
 function parseDateOnly(value: string): Date {
@@ -92,9 +93,8 @@ export async function POST(request: NextRequest) {
     assertMcpCanWrite(context);
 
     const body = await request.json();
-    const customerId = typeof body.customerId === "string" && body.customerId ? body.customerId : null;
-    const customerName =
-      typeof body.customerName === "string" && body.customerName.trim() ? body.customerName.trim() : null;
+    const customerId = typeof body?.customerId === "string" ? body.customerId.trim() : "";
+    if (!customerId) return Response.json({ error: CUSTOMER_REQUIRED }, { status: 400 });
 
     let soldAt = new Date();
     if (typeof body.soldAt === "string" && body.soldAt.trim()) {
@@ -133,11 +133,6 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Adicione pelo menos um item." }, { status: 400 });
     }
 
-    if (customerId) {
-      const customer = await context.db.customer.findFirst({ where: { id: customerId } });
-      if (!customer) return Response.json({ error: "Cliente não encontrado." }, { status: 400 });
-    }
-
     for (const item of items) {
       const foundItem = await context.db.item.findFirst({ where: { id: item.itemId } });
       if (!foundItem) return Response.json({ error: "Item não encontrado." }, { status: 400 });
@@ -156,11 +151,12 @@ export async function POST(request: NextRequest) {
     if (!plan.ok) return Response.json({ error: plan.error }, { status: 400 });
 
     const sale = await context.db.$transaction(async (tx) => {
+      const customer = await requireSaleCustomer(tx, context.workspaceId, customerId);
       const created = await tx.sale.create({
         data: {
           userId: context.userId,
           customerId,
-          customerName,
+          customerName: customer.name,
           soldAt,
           notes,
           discountType,
@@ -203,6 +199,8 @@ export async function POST(request: NextRequest) {
 
     return Response.json({ sale: { id: sale.id, totalCents, installments: sale.installments } }, { status: 201 });
   } catch (e) {
+    if (e instanceof SaleCustomerError) return Response.json({ error: e.message }, { status: 400 });
+    if (isSaleCustomerLinkError(e)) return Response.json({ error: CUSTOMER_NOT_FOUND }, { status: 400 });
     return mcpErrorResponse(e);
   }
 }

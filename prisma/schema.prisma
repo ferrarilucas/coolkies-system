@@ -568,6 +568,7 @@ model Customer {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, email])
+  @@unique([id, workspaceId])
   @@map("customer")
 }
 
@@ -596,7 +597,7 @@ model Sale {
   userId       String?
   user         User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
   customerId   String?
-  customer     Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customer     Customer?  @relation(fields: [customerId, workspaceId], references: [id, workspaceId], onDelete: NoAction, onUpdate: NoAction, map: "sale_customerId_fkey")
   customerName String? // snapshot do nome no momento da venda
   soldAt       DateTime   @default(now())
   status       SaleStatus @default(PAID)
@@ -630,6 +631,7 @@ model Sale {
 
   @@index([workspaceId, status, paymentForecastDate])
   @@index([workspaceId, soldAt])
+  @@index([customerId])
   @@map("sale")
 }
 

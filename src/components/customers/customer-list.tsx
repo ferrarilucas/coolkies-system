@@ -132,12 +132,8 @@ function CustomerCard({
             }
             onEdit={() => setEditOpen(true)}
             deleteTitle="Excluir cliente"
-            deleteDescription={
-              <>
-                Tem certeza que deseja excluir <strong>{customer.name}</strong>?
-                As vendas vinculadas não serão excluídas, apenas o vínculo será removido.
-              </>
-            }
+            deleteDescription={<>Tem certeza que deseja excluir <strong>{customer.name}</strong>?</>}
+            deleteBlockedReason={customer._count.sales > 0 ? "Exclusão indisponível: cliente com vendas" : undefined}
             deleteSuccessMessage="Cliente excluído."
             onDelete={() => deleteCustomer(customer.id)}
           />

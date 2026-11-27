@@ -14,9 +14,11 @@ vi.mock("@/server/tenant/context", () => ({
 const { createSale, updateSale } = await import("./sales");
 
 let itemId = "";
+let customerId = "";
 
 function form(fields: Record<string, string>, unitPriceCents = 10000, quantity = 1) {
   const fd = new FormData();
+  fd.set("customerId", customerId);
   fd.set("soldAt", "2026-10-09");
   fd.set("items", JSON.stringify([{ itemId, productName: "Bolo", variantId: null, variantName: null, quantity, unitPriceCents }]));
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
@@ -37,9 +39,27 @@ describe("createSale / updateSale com parcelas", () => {
     const user = await testDb.user.create({ data: { id: `u-${ws.id}`, name: "Dona", email: `d-${ws.id}@example.com` } });
     context.workspaceId = ws.id;
     context.userId = user.id;
+    customerId = (await testDb.customer.create({ data: { name: "Ana", workspaceId: ws.id } })).id;
     itemId = (
       await testDb.item.create({ data: { name: "Bolo", unit: "UN", sellable: true, productionInput: false, workspaceId: ws.id } })
     ).id;
+  });
+
+  it("exige um cadastro deste workspace para criar e editar a venda", async () => {
+    const outside = await createWorkspace("Outra loja");
+    const foreign = await testDb.customer.create({ data: { name: "Ana", workspaceId: outside.id } });
+
+    for (const invalidId of ["", "inexistente", foreign.id]) {
+      expect(await createSale(form({ customerId: invalidId }))).toMatchObject({ ok: false });
+    }
+    expect(await testDb.sale.count()).toBe(0);
+    expect(await testDb.saleInstallment.count()).toBe(0);
+    expect(await testDb.stockMovement.count()).toBe(0);
+
+    const legacy = await testDb.sale.create({ data: { workspaceId: context.workspaceId, customerName: "Avulsa" } });
+    expect(await updateSale(legacy.id, form({ customerId: "" }))).toMatchObject({ ok: false });
+    expect(await updateSale(legacy.id, form({ customerName: "Nome enviado pelo cliente" }))).toMatchObject({ ok: true });
+    expect(await testDb.sale.findUnique({ where: { id: legacy.id } })).toMatchObject({ customerId, customerName: "Ana" });
   });
 
   it("à vista paga cria uma parcela paga", async () => {

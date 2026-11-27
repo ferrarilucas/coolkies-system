@@ -110,19 +110,28 @@ describe("GET /api/v1/sales", () => {
 });
 
 describe("POST /api/v1/sales", () => {
+  let customerId: string;
+
   beforeEach(async () => {
     await resetDb();
     mcpSessionResult = null;
   });
 
+  async function seedSaleMember() {
+    const membership = await seedMember();
+    customerId = (await testDb.customer.create({ data: { name: "Ana", workspaceId: membership.ws.id } })).id;
+    return membership;
+  }
+
   it("grava o nome da variação vindo de variantName ou do campo antigo flavorName", async () => {
-    const { ws } = await seedMember();
+    const { ws } = await seedSaleMember();
     const item = await testDb.item.create({ data: { name: "Camiseta", unit: "UN", sellable: true, workspaceId: ws.id } });
     const azul = await testDb.variant.create({ data: { name: "Azul", itemId: item.id, workspaceId: ws.id } });
     const verde = await testDb.variant.create({ data: { name: "Verde", itemId: item.id, workspaceId: ws.id } });
 
     const res = await POST(
       postReq({
+        customerId,
         items: [
           { itemId: item.id, productName: "Camiseta", variantId: azul.id, variantName: "Azul", quantity: 1, unitPriceCents: 5000 },
           { itemId: item.id, productName: "Camiseta", variantId: verde.id, flavorName: "Verde", quantity: 1, unitPriceCents: 5000 },
@@ -141,12 +150,13 @@ describe("POST /api/v1/sales", () => {
   });
 
   it("cria uma venda com itens e desconta do estoque", async () => {
-    const { ws } = await seedMember();
+    const { ws } = await seedSaleMember();
     const item = await testDb.item.create({ data: { name: "Bolo", unit: "UN", sellable: true, workspaceId: ws.id } });
 
     const res = await POST(
       postReq({
-        customerName: "Cliente Avulso",
+        customerId,
+        customerName: "Nome enviado externamente",
         items: [
           { itemId: item.id, productName: "Bolo", variantId: null, flavorName: null, quantity: 2, unitPriceCents: 1500 },
         ],
@@ -156,25 +166,37 @@ describe("POST /api/v1/sales", () => {
 
     expect(res.status).toBe(201);
     expect(body.sale.totalCents).toBe(3000);
+    expect(await testDb.sale.findUnique({ where: { id: body.sale.id } })).toMatchObject({ customerId, customerName: "Ana" });
 
     const movement = await testDb.stockMovement.findFirst({ where: { saleId: body.sale.id } });
     expect(movement?.quantity).toBe(-2);
   });
 
-  it("recusa venda sem itens", async () => {
-    await seedMember();
+  it("recusa nome avulso sem cadastro e não grava movimentos ou parcelas", async () => {
+    await seedSaleMember();
+    const res = await POST(postReq({ customerName: "Vanessa Passos" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Selecione um cliente cadastrado para a venda." });
+    expect(await testDb.sale.count()).toBe(0);
+    expect(await testDb.saleInstallment.count()).toBe(0);
+    expect(await testDb.stockMovement.count()).toBe(0);
+  });
 
-    const res = await POST(postReq({ items: [] }));
+  it("recusa venda sem itens", async () => {
+    await seedSaleMember();
+
+    const res = await POST(postReq({ customerId, items: [] }));
     expect(res.status).toBe(400);
   });
 
   it("soldAt no formato YYYY-MM-DD cai no dia calendário correto (sem deslocamento de fuso)", async () => {
-    const { ws } = await seedMember();
+    const { ws } = await seedSaleMember();
     const item = await testDb.item.create({ data: { name: "Bolo", unit: "UN", sellable: true, workspaceId: ws.id } });
 
     const res = await POST(
       postReq({
-        customerName: "Cliente Avulso",
+        customerId,
+        customerName: "Nome enviado externamente",
         soldAt: "2026-09-17",
         items: [
           { itemId: item.id, productName: "Bolo", variantId: null, flavorName: null, quantity: 1, unitPriceCents: 1000 },
@@ -191,10 +213,11 @@ describe("POST /api/v1/sales", () => {
   });
 
   it("recusa soldAt inválido com 400 em vez de estourar erro", async () => {
-    await seedMember();
+    await seedSaleMember();
 
     const res = await POST(
       postReq({
+        customerId,
         soldAt: "não-é-uma-data",
         items: [
           { itemId: "algum-id", productName: "Bolo", variantId: null, flavorName: null, quantity: 1, unitPriceCents: 1000 },
@@ -207,7 +230,7 @@ describe("POST /api/v1/sales", () => {
   });
 
   it("recusa customerId pertencente a outro workspace", async () => {
-    const { ws } = await seedMember();
+    const { ws } = await seedSaleMember();
     const otherWs = await createWorkspace("Loja 2");
     const foreignCustomer = await testDb.customer.create({ data: { name: "Estranho", workspaceId: otherWs.id } });
     const item = await testDb.item.create({ data: { name: "Bolo", unit: "UN", sellable: true, workspaceId: ws.id } });
@@ -222,20 +245,21 @@ describe("POST /api/v1/sales", () => {
     );
     const body = await res.json();
     expect(res.status).toBe(400);
-    expect(body.error).toBe("Cliente não encontrado.");
+    expect(body.error).toBe("Cliente não encontrado neste workspace.");
 
     const sales = await testDb.sale.findMany({ where: { workspaceId: ws.id } });
     expect(sales).toHaveLength(0);
   });
 
   it("cria venda parcelada em 3x com vencimentos mensais", async () => {
-    const { ws } = await seedMember();
+    const { ws } = await seedSaleMember();
     const item = await testDb.item.create({
       data: { name: "Bolo", unit: "UN", sellable: true, productionInput: false, workspaceId: ws.id },
     });
 
     const res = await POST(
       postReq({
+        customerId,
         installments: 3,
         forecastPreset: "CUSTOM",
         forecastDate: "2026-10-20",
@@ -255,12 +279,12 @@ describe("POST /api/v1/sales", () => {
   });
 
   it.each([30, 25, 0, -2, 2.5, "abc", null])("recusa installments inválido (%s)", async (installments) => {
-    const { ws } = await seedMember();
+    const { ws } = await seedSaleMember();
     const item = await testDb.item.create({
       data: { name: "Bolo", unit: "UN", sellable: true, productionInput: false, workspaceId: ws.id },
     });
     const res = await POST(
-      postReq({ installments, items: [{ itemId: item.id, productName: "Bolo", variantId: null, quantity: 1, unitPriceCents: 100 }] }),
+      postReq({ customerId, installments, items: [{ itemId: item.id, productName: "Bolo", variantId: null, quantity: 1, unitPriceCents: 100 }] }),
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "installments deve ser um inteiro de 1 a 24." });
