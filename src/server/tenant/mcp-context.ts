@@ -102,6 +102,6 @@ export function mcpErrorResponse(e: unknown): Response {
     return Response.json({ error: e.message }, { status: 403 });
   }
   if (e instanceof NoWorkspaceError) return Response.json({ error: e.message }, { status: 404 });
-  console.error("mcpErrorResponse error:", e);
+  console.error("mcpErrorResponse error:", e instanceof Error ? e.name : "UnknownError");
   return Response.json({ error: "Erro inesperado." }, { status: 500 });
 }

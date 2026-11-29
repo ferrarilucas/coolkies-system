@@ -526,7 +526,7 @@ export function SaleForm({ saleId, catalog, initial }: Props) {
           Informações
         </h2>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2" data-tour="sale-customer">
+          <div className="space-y-2" data-tour="sale-customer" data-filled={customer ? "" : undefined}>
             <Label>
               Cliente <span className="text-muted-foreground">(obrigatório)</span>
             </Label>

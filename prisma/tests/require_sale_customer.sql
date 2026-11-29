@@ -22,11 +22,9 @@ INSERT INTO "sale" ("id", "workspaceId", "customerId")
   VALUES ('legacy', 'local', NULL), ('linked', 'local', 'client');
 
 INSERT INTO "sale" ("id", "workspaceId", "customerId") VALUES ('cross-legacy', 'local', 'other-client');
-BEGIN;
 \set ON_ERROR_STOP off
 \ir ../migrations/20261127173000_require_sale_customer/migration.sql
 \set ON_ERROR_STOP on
-ROLLBACK;
 
 DO $$
 BEGIN
@@ -40,9 +38,7 @@ $$;
 
 DELETE FROM "sale" WHERE "id" = 'cross-legacy';
 
-BEGIN;
 \ir ../migrations/20261127173000_require_sale_customer/migration.sql
-COMMIT;
 
 DO $$
 BEGIN

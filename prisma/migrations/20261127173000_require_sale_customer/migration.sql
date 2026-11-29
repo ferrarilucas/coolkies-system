@@ -1,3 +1,7 @@
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+
 LOCK TABLE "customer", "sale" IN SHARE ROW EXCLUSIVE MODE;
 
 DO $$
@@ -42,3 +46,5 @@ $$;
 CREATE TRIGGER require_sale_customer
   BEFORE INSERT OR UPDATE OF "customerId", "workspaceId" ON "sale"
   FOR EACH ROW EXECUTE FUNCTION require_sale_customer();
+
+COMMIT;

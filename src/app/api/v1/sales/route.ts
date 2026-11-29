@@ -133,6 +133,14 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Adicione pelo menos um item." }, { status: 400 });
     }
 
+    const invalid = items.some((item) => !item ||
+      typeof item.itemId !== "string" || !item.itemId.trim() ||
+      typeof item.productName !== "string" || !item.productName.trim() ||
+      !Number.isInteger(item.quantity) || item.quantity <= 0 || item.quantity > 2147483647 ||
+      !Number.isInteger(item.unitPriceCents) || item.unitPriceCents < 0 || item.unitPriceCents > 2147483647 ||
+      [item.variantId, item.variantName, item.flavorName].some((value) => value != null && typeof value !== "string"));
+    if (invalid) return Response.json({ error: "Itens inválidos." }, { status: 400 });
+
     for (const item of items) {
       const foundItem = await context.db.item.findFirst({ where: { id: item.itemId } });
       if (!foundItem) return Response.json({ error: "Item não encontrado." }, { status: 400 });

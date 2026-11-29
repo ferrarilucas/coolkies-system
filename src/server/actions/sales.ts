@@ -143,7 +143,7 @@ export async function createSale(formData: FormData): Promise<ActionResult<{ id:
   } catch (e) {
     if (e instanceof SaleCustomerError) return { ok: false, error: e.message };
     if (isSaleCustomerLinkError(e)) return { ok: false, error: CUSTOMER_NOT_FOUND };
-    console.error("createSale error:", e);
+    console.error("createSale error:", e instanceof Error ? e.name : "UnknownError");
     return { ok: false, error: "Erro ao registrar venda." };
   }
 }
@@ -229,7 +229,7 @@ export async function updateSale(id: string, formData: FormData): Promise<Action
   } catch (e) {
     if (e instanceof SaleCustomerError) return { ok: false, error: e.message };
     if (isSaleCustomerLinkError(e)) return { ok: false, error: CUSTOMER_NOT_FOUND };
-    console.error("updateSale error:", e);
+    console.error("updateSale error:", e instanceof Error ? e.name : "UnknownError");
     return { ok: false, error: "Erro ao atualizar venda." };
   }
 }
@@ -286,7 +286,7 @@ export async function payInstallments(
       console.warn("payInstallments concorrência:", e instanceof Error ? e.message : e);
       return { ok: false, error: RACE_ERROR };
     }
-    console.error("payInstallments error:", e);
+    console.error("payInstallments error:", e instanceof Error ? e.name : "UnknownError");
     return { ok: false, error: "Erro ao receber pagamento." };
   }
 }
@@ -445,7 +445,7 @@ export async function receivePayment(input: {
       console.warn("receivePayment concorrência:", e instanceof Error ? e.message : e);
       return { ok: false, error: RACE_ERROR };
     }
-    console.error("receivePayment error:", e);
+    console.error("receivePayment error:", e instanceof Error ? e.name : "UnknownError");
     return { ok: false, error: "Erro ao receber pagamento." };
   }
 
@@ -510,7 +510,7 @@ async function unpayLocked(
       console.warn("unpayInstallments concorrência:", e instanceof Error ? e.message : e);
       return { ok: false, error: UNPAY_RACE };
     }
-    console.error("unpayInstallments error:", e);
+    console.error("unpayInstallments error:", e instanceof Error ? e.name : "UnknownError");
     return { ok: false, error: UNPAY_ERROR };
   }
 }

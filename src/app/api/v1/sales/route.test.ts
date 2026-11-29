@@ -182,6 +182,23 @@ describe("POST /api/v1/sales", () => {
     expect(await testDb.stockMovement.count()).toBe(0);
   });
 
+  it("recusa item sem nome antes de gravar ou registrar dados pessoais", async () => {
+    const { ws } = await seedSaleMember();
+    const item = await testDb.item.create({ data: { name: "Bolo", unit: "UN", sellable: true, workspaceId: ws.id } });
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await POST(postReq({
+        customerId, notes: "nota privada de teste",
+        items: [{ itemId: item.id, quantity: 1, unitPriceCents: 500 }],
+      }));
+      expect(response.status).toBe(400);
+      expect(await testDb.sale.count()).toBe(0);
+      expect(errorLog).not.toHaveBeenCalled();
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
   it("recusa venda sem itens", async () => {
     await seedSaleMember();
 

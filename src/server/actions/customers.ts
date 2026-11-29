@@ -69,20 +69,36 @@ export async function updateCustomer(
 }
 
 export async function deleteCustomer(id: string): Promise<ActionResult> {
-  const { db } = await getScopedDb();
+  const { db, workspaceId } = await getScopedDb();
   const blocked = await writeBlocked();
   if (blocked) return blocked;
   const linkedSalesError = "Este cliente tem vendas vinculadas e não pode ser excluído.";
+  const deleteError = "Não foi possível excluir o cliente.";
+
   try {
-    const sale = await db.sale.findFirst({ where: { customerId: id }, select: { id: true } });
-    if (sale) return { ok: false, error: linkedSalesError };
-    await db.customer.delete({ where: { id } });
-    revalidatePath("/customers");
-    return { ok: true };
+    const result = await db.$transaction(async (tx): Promise<ActionResult> => {
+      // Serializa a exclusão com a checagem da FK feita ao registrar uma venda.
+      const customers = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "customer"
+        WHERE "id" = ${id} AND "workspaceId" = ${workspaceId}
+        FOR UPDATE
+      `;
+      if (!customers.length) return { ok: false, error: deleteError };
+
+      const [references] = await tx.$queryRaw<{ hasSales: boolean }[]>`
+        SELECT EXISTS (SELECT 1 FROM "sale" WHERE "customerId" = ${id}) AS "hasSales"
+      `;
+      if (references.hasSales) return { ok: false, error: linkedSalesError };
+
+      await tx.customer.delete({ where: { id, workspaceId } });
+      return { ok: true };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    if (result.ok) revalidatePath("/customers");
+    return result;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
       return { ok: false, error: linkedSalesError };
     }
-    return { ok: false, error: "Não foi possível excluir o cliente." };
+    return { ok: false, error: deleteError };
   }
 }

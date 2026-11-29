@@ -155,7 +155,7 @@ function saleSteps(parcelada: boolean): TourStepDef[] {
       title: "Cliente",
       content: "Selecione ou crie o cadastro de quem comprou para registrar a venda.",
       side: "bottom",
-      advance: { on: "next" },
+      advance: { on: "await", until: filled("sale-customer") },
     },
     {
       id: "produto",

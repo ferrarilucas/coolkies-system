@@ -40,6 +40,11 @@ describe("missões", () => {
     expect(isRouteOfMission("/dashboard", MISSIONS.venda)).toBe(false);
   });
 
+  it.each(["venda", "venda-parcelada"] as const)("aguarda o cadastro selecionado em %s", (mission) => {
+    const step = MISSIONS[mission].steps.find(({ target }) => target === "sale-customer");
+    expect(step?.advance).toEqual({ on: "await", until: '[data-tour="sale-customer"][data-filled]' });
+  });
+
   it("abre o guia de variações só na missão do catálogo", () => {
     const withIntro = Object.values(MISSIONS).filter((m) => m.intro).map((m) => m.id);
     expect(withIntro).toEqual(["catalogo"]);
