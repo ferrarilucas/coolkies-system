@@ -32,15 +32,9 @@ function nameOrSectorWhere(query?: string) {
   };
 }
 
-/** Busca clientes por nome ou setor (case-insensitive). Sem query = retorna todos. */
+/** Retorna a primeira página de clientes que correspondem à busca por nome ou setor. */
 export async function searchCustomers(query?: string): Promise<CustomerSummary[]> {
-  const db = await getWorkspaceDb();
-  return db.customer.findMany({
-    where: nameOrSectorWhere(query),
-    orderBy: { name: "asc" },
-    take: 20,
-    select: { id: true, name: true, email: true, phone: true, sector: true },
-  });
+  return (await searchCustomersPage(query)).items;
 }
 
 const CUSTOMER_PAGE_SIZE = 20;
@@ -53,7 +47,7 @@ export async function searchCustomersPage(
   const db = await getWorkspaceDb();
   const items = await db.customer.findMany({
     where: nameOrSectorWhere(query),
-    orderBy: { name: "asc" },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
     skip: (page - 1) * CUSTOMER_PAGE_SIZE,
     take: CUSTOMER_PAGE_SIZE + 1,
     select: { id: true, name: true, email: true, phone: true, sector: true },

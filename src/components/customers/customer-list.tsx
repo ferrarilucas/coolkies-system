@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useState, useTransition } from "react";
 import Link from "next/link";
 import { ShoppingCart, Mail, Phone, AlertTriangle, FileText } from "lucide-react";
 import { toast } from "sonner";
@@ -18,10 +18,13 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { UndoLastCollectionMenuItem } from "@/components/sales/unpay-menu-item";
 import { CustomerCollectDialog } from "@/components/customers/customer-collect-dialog";
 import { CustomerChargeDialog } from "@/components/customers/customer-charge-dialog";
+import { CustomerListLoadMore } from "@/components/customers/customer-list-load-more";
 import { updateCustomer, deleteCustomer } from "@/server/actions/customers";
 import { formatBRL } from "@/lib/money";
 import type { CustomerWithBalance } from "@/server/queries/customers";
 import type { ChargeSettings } from "@/server/tenant/charge-settings";
+
+const CUSTOMER_BATCH_SIZE = 20;
 
 export function CustomerList({
   customers,
@@ -34,9 +37,14 @@ export function CustomerList({
   chargeSettings: ChargeSettings | null;
   canConfigureCharge: boolean;
 }) {
+  const [visibleCount, setVisibleCount] = useState(CUSTOMER_BATCH_SIZE);
+  const loadMore = useCallback(() => {
+    setVisibleCount(visibleCount + CUSTOMER_BATCH_SIZE);
+  }, [visibleCount]);
+
   return (
     <div className="space-y-2">
-      {customers.map((c) => (
+      {customers.slice(0, visibleCount).map((c) => (
         <CustomerCard
           key={c.id}
           customer={c}
@@ -45,6 +53,7 @@ export function CustomerList({
           canConfigureCharge={canConfigureCharge}
         />
       ))}
+      {visibleCount < customers.length && <CustomerListLoadMore loadMore={loadMore} />}
     </div>
   );
 }

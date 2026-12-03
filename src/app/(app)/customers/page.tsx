@@ -114,6 +114,7 @@ export default async function CustomersPage({
         />
       ) : (
         <CustomerList
+          key={JSON.stringify([workspaceId, q, situation, sector, minDue, forecastTo])}
           customers={customers}
           forecastTo={forecastTo || undefined}
           chargeSettings={chargeSettings}

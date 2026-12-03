@@ -8,10 +8,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { searchCustomers, type CustomerSummary } from "@/server/queries/customers";
+import type { CustomerSummary } from "@/server/queries/customers";
 import { createCustomer } from "@/server/actions/customers";
 import { toast } from "sonner";
 import { SectorBadge } from "@/components/customers/customer-name";
+import { CustomerListLoadMore } from "@/components/customers/customer-list-load-more";
+import { useCustomerSearch } from "@/components/customers/use-customer-search";
 
 // ─── Formulário rápido de novo cliente ───────────────────────────────────────
 
@@ -115,39 +117,21 @@ interface CustomerComboboxProps {
 
 export function CustomerCombobox({ value, onChange }: CustomerComboboxProps) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<CustomerSummary[]>([]);
-  const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { query, updateQuery, results, loading, error, hasMore, loadMore } = useCustomerSearch(open);
 
-  // Busca com debounce
   useEffect(() => {
-    if (!open) return;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const data = await searchCustomers(query);
-        setResults(data);
-      } finally {
-        setLoading(false);
-      }
-    }, 200);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [query, open]);
-
-  // Carrega resultados ao abrir
-  useEffect(() => {
-    if (open) {
-      setQuery("");
-      setShowCreate(false);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
+    if (open) inputRef.current?.focus();
   }, [open]);
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
+      updateQuery("");
+      setShowCreate(false);
+    }
+    setOpen(nextOpen);
+  }
 
   function handleSelect(customer: CustomerSummary) {
     onChange(customer);
@@ -165,10 +149,10 @@ export function CustomerCombobox({ value, onChange }: CustomerComboboxProps) {
     setOpen(false);
   }
 
-  const noResults = !loading && results.length === 0;
+  const noResults = !loading && !error && results.length === 0;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -204,7 +188,7 @@ export function CustomerCombobox({ value, onChange }: CustomerComboboxProps) {
               <Input
                 ref={inputRef}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => updateQuery(e.target.value)}
                 placeholder="Buscar por nome ou setor…"
                 className="h-7 border-0 p-0 shadow-none focus-visible:ring-0 text-base md:text-sm"
               />
@@ -236,6 +220,10 @@ export function CustomerCombobox({ value, onChange }: CustomerComboboxProps) {
                   </span>
                 </button>
               ))}
+
+              {(hasMore || error) && (
+                <CustomerListLoadMore loadMore={loadMore} loading={loading} error={error} />
+              )}
 
               {noResults && query.trim() ? (
                 <div className="px-3 py-2">

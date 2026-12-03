@@ -6,7 +6,9 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { searchCustomersPage, type CustomerSummary } from "@/server/queries/customers";
+import type { CustomerSummary } from "@/server/queries/customers";
+import { CustomerListLoadMore } from "@/components/customers/customer-list-load-more";
+import { useCustomerSearch } from "@/components/customers/use-customer-search";
 
 export function CustomerFilterCombobox({
   selected,
@@ -16,51 +18,16 @@ export function CustomerFilterCombobox({
   onSelect: (customer: CustomerSummary | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<CustomerSummary[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { query, updateQuery, results, loading, error, hasMore, loadMore } = useCustomerSearch(open);
 
   useEffect(() => {
-    if (!open) return;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const res = await searchCustomersPage(query, 1);
-        setResults(res.items);
-        setHasMore(res.hasMore);
-        setPage(1);
-      } finally {
-        setLoading(false);
-      }
-    }, 200);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [query, open]);
-
-  useEffect(() => {
-    if (open) {
-      setQuery("");
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
+    if (open) inputRef.current?.focus();
   }, [open]);
 
-  async function loadMore() {
-    setLoading(true);
-    try {
-      const next = page + 1;
-      const res = await searchCustomersPage(query, next);
-      setResults((prev) => [...prev, ...res.items]);
-      setHasMore(res.hasMore);
-      setPage(next);
-    } finally {
-      setLoading(false);
-    }
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) updateQuery("");
+    setOpen(nextOpen);
   }
 
   function handleSelect(customer: CustomerSummary | null) {
@@ -69,7 +36,7 @@ export function CustomerFilterCombobox({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -98,7 +65,7 @@ export function CustomerFilterCombobox({
           <Input
             ref={inputRef}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => updateQuery(e.target.value)}
             placeholder="Buscar cliente…"
             className="h-7 border-0 p-0 text-sm shadow-none focus-visible:ring-0"
           />
@@ -137,25 +104,14 @@ export function CustomerFilterCombobox({
             </button>
           ))}
 
-          {!loading && results.length === 0 && (
+          {!loading && !error && results.length === 0 && (
             <p className="px-3 py-4 text-center text-xs text-muted-foreground">
               Nenhum cliente encontrado.
             </p>
           )}
 
-          {hasMore && (
-            <div className="border-t p-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="w-full text-xs text-muted-foreground"
-                onClick={loadMore}
-                disabled={loading}
-              >
-                {loading ? <Loader2 className="size-3.5 animate-spin" /> : "Carregar mais"}
-              </Button>
-            </div>
+          {(hasMore || error) && (
+            <CustomerListLoadMore loadMore={loadMore} loading={loading} error={error} />
           )}
         </div>
       </PopoverContent>
