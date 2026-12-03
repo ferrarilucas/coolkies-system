@@ -127,6 +127,17 @@
   font-size: 0.9375rem !important;
 }
 
+@media (hover: none) and (pointer: coarse) {
+  /* O Safari no iOS amplia campos com fonte menor que 16px ao focar. */
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]),
+  textarea,
+  select,
+  [contenteditable="true"],
+  [contenteditable="plaintext-only"] {
+    font-size: max(16px, 1rem) !important;
+  }
+}
+
 /* Garante que o container não adicione fundo extra */
 .bn-container {
   background-color: transparent !important;
