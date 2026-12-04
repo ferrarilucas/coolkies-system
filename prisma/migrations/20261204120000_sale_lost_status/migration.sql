@@ -1,0 +1,5 @@
+SET LOCAL lock_timeout = '5s';
+
+ALTER TYPE "SaleStatus" ADD VALUE IF NOT EXISTS 'LOST';
+
+ALTER TABLE "sale" ADD COLUMN "lostAt" TIMESTAMP(3);

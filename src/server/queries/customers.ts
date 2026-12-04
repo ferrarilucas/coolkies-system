@@ -176,7 +176,7 @@ export async function getCustomerSectors(): Promise<string[]> {
 export type CustomerReportSale = {
   id: string;
   soldAt: Date;
-  status: "PAID" | "PENDING";
+  status: "PAID" | "PENDING" | "LOST";
   totalCents: number;
   installmentCount: number;
   openInstallments: { number: number; amountCents: number; dueDate: Date | null }[];
