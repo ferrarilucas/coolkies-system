@@ -3,6 +3,7 @@ import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import type { WhatsAppRequest } from "@/app/api/v1/internal/whatsapp/route";
 import { db } from "@/lib/db";
 import { hasAcceptedCurrentTerms } from "@/server/tenant/account";
+import { NOT_LOST } from "@/server/sales/installments";
 import { canWriteInWorkspace } from "@/server/tenant/subscription";
 import { scopedDb } from "../extension";
 import { handleSale, hasSaleDraft } from "./sales";
@@ -58,7 +59,7 @@ async function customerBalance(workspaceId: string, id: string) {
   const customer = await workspaceDb.customer.findFirst({ where: { id }, select: { name: true, sector: true } });
   if (!customer) return done(choiceExpired);
   const total = await workspaceDb.saleInstallment.aggregate({
-    where: { paidAt: null, sale: { workspaceId, customerId: id } },
+    where: { paidAt: null, sale: { workspaceId, customerId: id, ...NOT_LOST } },
     _sum: { amountCents: true },
   });
   const label = customer.sector ? `${customer.name} (${customer.sector})` : customer.name;
@@ -122,7 +123,7 @@ async function monthReceivables(workspaceId: string, now: Date) {
   const total = await scopedDb(workspaceId).saleInstallment.aggregate({
     where: {
       paidAt: null,
-      sale: { workspaceId },
+      sale: { workspaceId, ...NOT_LOST },
       dueDate: range,
     },
     _sum: { amountCents: true },

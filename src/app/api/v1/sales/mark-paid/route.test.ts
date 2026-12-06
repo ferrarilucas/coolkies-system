@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { resetDb, testDb, createWorkspace, backfillSaleInstallments } from "@/test/db";
-import { seedParceledSale } from "@/test/sales";
+import { markSaleLost, seedParceledSale } from "@/test/sales";
 
 let mcpSessionResult: { userId: string } | null;
 vi.mock("@/lib/auth", () => ({
@@ -134,6 +134,25 @@ describe("POST /api/v1/sales/mark-paid", () => {
     mcpSessionResult = { userId: user.id };
     return ws;
   }
+
+  it("não marca como paga parcela de venda perdida, por nenhum dos filtros", async () => {
+    const ws = await writerWorkspace("lost");
+    const customer = await testDb.customer.create({ data: { name: "Maria", workspaceId: ws.id } });
+    const sale = await seedParceledSale({
+      workspaceId: ws.id,
+      customerId: customer.id,
+      parcels: [{ amountCents: 1000, dueDate: new Date(Date.now() - 86400000) }],
+    });
+    await markSaleLost(sale.id);
+
+    for (const body of [{ customerId: customer.id }, { saleId: sale.id }, { saleIds: [sale.id] }, { installmentIds: [sale.installments[0].id] }]) {
+      const res = await POST(postReq(body));
+      expect(res.status).toBe(404);
+    }
+    const saved = await testDb.saleInstallment.findUniqueOrThrow({ where: { id: sale.installments[0].id } });
+    expect(saved.paidAt).toBeNull();
+    expect((await testDb.sale.findUniqueOrThrow({ where: { id: sale.id } })).status).toBe("LOST");
+  });
 
   it("retorna 409 com a contagem quando só há parcelas a vencer", async () => {
     const ws = await writerWorkspace("5");

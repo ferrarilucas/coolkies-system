@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { dueTodayNotification, saoPauloDayRange } from "@/lib/due-today";
+import { NOT_LOST } from "@/server/sales/installments";
 
 export type PushKeys = { endpoint: string; p256dh: string; auth: string };
 export type PushSendResult = "sent" | "gone" | "failed";
@@ -26,7 +27,7 @@ export async function sendDueTodayReminders(
   const { start, end, isoDate } = saoPauloDayRange(now);
   const groups = await db.saleInstallment.groupBy({
     by: ["workspaceId"],
-    where: { paidAt: null, dueDate: { gte: start, lt: end } },
+    where: { paidAt: null, dueDate: { gte: start, lt: end }, sale: NOT_LOST },
     _count: { _all: true },
   });
   const summary: DueRemindersSummary = { workspaces: groups.length, sent: 0, removed: 0, failed: 0 };

@@ -19,6 +19,8 @@ export function toPlans(rows: InstallmentRow[]): InstallmentPlan[] {
   }));
 }
 
+export const NOT_LOST = { status: { not: "LOST" } } satisfies Prisma.SaleWhereInput;
+
 export function dueByWhere(cutoff: Date): Prisma.SaleInstallmentWhereInput {
   return { OR: [{ dueDate: { lte: cutoff } }, { dueDate: null }] };
 }
@@ -33,7 +35,8 @@ export async function writeInstallments(
   await tx.saleInstallment.createMany({
     data: plans.map((plan) => ({ ...plan, saleId, workspaceId })),
   });
-  await tx.sale.update({ where: { id: saleId }, data: summarize(plans) });
+  const lost = await tx.sale.count({ where: { id: saleId, status: "LOST" } });
+  await tx.sale.update({ where: { id: saleId }, data: keepLost(summarize(plans), lost > 0) });
 }
 
 export async function syncSaleSummary(tx: Prisma.TransactionClient, saleIds: string[]): Promise<void> {
@@ -41,8 +44,18 @@ export async function syncSaleSummary(tx: Prisma.TransactionClient, saleIds: str
     where: { saleId: { in: saleIds } },
     orderBy: { number: "asc" },
   });
+  const lost = await tx.sale.findMany({
+    where: { id: { in: saleIds }, status: "LOST" },
+    select: { id: true },
+  });
+  const lostIds = new Set(lost.map((sale) => sale.id));
   for (const saleId of saleIds) {
     const plans = toPlans(rows.filter((row) => row.saleId === saleId));
-    await tx.sale.update({ where: { id: saleId }, data: summarize(plans) });
+    await tx.sale.update({ where: { id: saleId }, data: keepLost(summarize(plans), lostIds.has(saleId)) });
   }
+}
+
+function keepLost(summary: ReturnType<typeof summarize>, isLost: boolean) {
+  if (!isLost) return summary;
+  return { ...summary, status: "LOST" as const, paidAt: null };
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createWorkspace, resetDb, testDb } from "@/test/db";
-import { seedParceledSale } from "@/test/sales";
+import { markSaleLost, seedParceledSale } from "@/test/sales";
 import {
   removePushSubscription,
   savePushSubscription,
@@ -88,6 +88,18 @@ describe("sendDueTodayReminders", () => {
     expect(sent.map((s) => s.endpoint).sort()).toEqual(["https://push/ana", "https://push/bia"]);
     expect(sent[0].payload.body).toBe("2 cobranças vencem hoje. Toque para cobrar.");
     expect(sent[0].payload.title).toBe("Cobranças de hoje · Doce Vida");
+  });
+
+  it("não lembra parcela de venda perdida", async () => {
+    const lost = await seedParceledSale({ workspaceId: ws, parcels: [{ amountCents: 1000, dueDate: TODAY_NOON }] });
+    await markSaleLost(lost.id);
+    await savePushSubscription("ana", keys("https://push/ana"));
+
+    const { send, sent } = recordingSender();
+    const summary = await sendDueTodayReminders(send, NOW);
+
+    expect(summary).toEqual({ workspaces: 0, sent: 0, removed: 0, failed: 0 });
+    expect(sent).toEqual([]);
   });
 
   it("não envia nada quando nenhuma parcela vence hoje", async () => {

@@ -1,4 +1,5 @@
 import { getWorkspaceDb } from "@/server/tenant/context";
+import { NOT_LOST } from "@/server/sales/installments";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 // ─── Lista de vendas (paginada) ───────────────────────────────────────────────
@@ -136,7 +137,8 @@ export async function getSalesCounts(filters: Omit<SalesFilters, "status" | "ove
   const map = new Map(groups.map((g) => [g.status, g._count._all]));
   const paid = map.get("PAID") ?? 0;
   const pending = map.get("PENDING") ?? 0;
-  return { all: paid + pending, paid, pending };
+  const lost = map.get("LOST") ?? 0;
+  return { all: paid + pending + lost, paid, pending, lost };
 }
 
 // ─── Resumo do conjunto filtrado (big numbers) ───────────────────────────────
@@ -153,11 +155,11 @@ export async function computeSalesSummary(db: PrismaClient, base: Prisma.SaleWhe
       _count: { _all: true },
     }),
     db.saleInstallment.aggregate({
-      where: { paidAt: null, dueDate: { lt: now }, sale: base },
+      where: { paidAt: null, dueDate: { lt: now }, sale: { AND: [base, NOT_LOST] } },
       _sum: { amountCents: true },
     }),
     db.sale.count({
-      where: { AND: [base, { installments: { some: { paidAt: null, dueDate: { lt: now } } } }] },
+      where: { AND: [base, NOT_LOST, { installments: { some: { paidAt: null, dueDate: { lt: now } } } }] },
     }),
   ]);
 
@@ -166,11 +168,16 @@ export async function computeSalesSummary(db: PrismaClient, base: Prisma.SaleWhe
   const paid = byStatus.get("PAID");
   const pendingTotal = pending?._sum.totalCents ?? 0;
   const pendingOpen = pending?._sum.openCents ?? 0;
+  const lost = byStatus.get("LOST");
+  const lostTotal = lost?._sum.totalCents ?? 0;
+  const lostOpen = lost?._sum.openCents ?? 0;
 
   return {
     pendingCents: pendingOpen,
     pendingCount: pending?._count._all ?? 0,
-    paidCents: (paid?._sum.totalCents ?? 0) + (pendingTotal - pendingOpen),
+    paidCents: (paid?._sum.totalCents ?? 0) + (pendingTotal - pendingOpen) + (lostTotal - lostOpen),
+    lostCents: lostOpen,
+    lostCount: lost?._count._all ?? 0,
     paidCount: paid?._count._all ?? 0,
     overdueCents: overdue._sum.amountCents ?? 0,
     overdueCount,

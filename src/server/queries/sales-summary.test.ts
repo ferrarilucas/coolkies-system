@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createWorkspace, resetDb } from "@/test/db";
-import { seedParceledSale } from "@/test/sales";
+import { markSaleLost, seedParceledSale } from "@/test/sales";
 import { scopedDb } from "@/server/tenant/extension";
 import { computeSalesSummary } from "./sales";
 
@@ -30,8 +30,35 @@ describe("computeSalesSummary", () => {
       pendingCount: 1,
       paidCents: 3000,
       paidCount: 0,
+      lostCents: 0,
+      lostCount: 0,
       overdueCents: 3000,
       overdueCount: 1,
+    });
+  });
+
+  it("venda perdida sai de pendente e vencido, e o que já foi pago dela continua recebido", async () => {
+    const past = new Date(Date.now() - 10 * 86400000);
+    const lost = await seedParceledSale({
+      workspaceId,
+      parcels: [
+        { amountCents: 3000, dueDate: past, paidAt: past },
+        { amountCents: 2000, dueDate: past },
+      ],
+    });
+    await markSaleLost(lost.id);
+
+    const summary = await computeSalesSummary(scopedDb(workspaceId), {});
+
+    expect(summary).toEqual({
+      pendingCents: 0,
+      pendingCount: 0,
+      paidCents: 3000,
+      paidCount: 0,
+      lostCents: 2000,
+      lostCount: 1,
+      overdueCents: 0,
+      overdueCount: 0,
     });
   });
 });

@@ -62,6 +62,19 @@ describe("createSale / updateSale com parcelas", () => {
     expect(await testDb.sale.findUnique({ where: { id: legacy.id } })).toMatchObject({ customerId, customerName: "Ana" });
   });
 
+  it("não edita venda perdida", async () => {
+    const res = await createSale(form({ paymentMode: "INSTALLMENTS", installmentCount: "2", forecastPreset: "CUSTOM", forecastDate: "2026-10-20" }));
+    const saleId = res.data!.id;
+    await testDb.sale.update({ where: { id: saleId }, data: { status: "LOST", lostAt: new Date() } });
+
+    expect(await updateSale(saleId, form({ paymentMode: "CASH", status: "PAID" }, 50000))).toEqual({
+      ok: false,
+      error: "Venda perdida. Reabra a venda antes de alterar.",
+    });
+    const saved = await testDb.sale.findUniqueOrThrow({ where: { id: saleId } });
+    expect([saved.status, saved.totalCents, saved.openCents]).toEqual(["LOST", 10000, 10000]);
+  });
+
   it("à vista paga cria uma parcela paga", async () => {
     const res = await createSale(form({ paymentMode: "CASH", status: "PAID" }));
     expect(res.ok).toBe(true);

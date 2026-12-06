@@ -1,7 +1,8 @@
 "use server";
 
+import type { Prisma } from "@prisma/client";
 import { getWorkspaceDb } from "@/server/tenant/context";
-import { dueByWhere } from "@/server/sales/installments";
+import { dueByWhere, NOT_LOST } from "@/server/sales/installments";
 import {
   aggregateOpenInstallments,
   buildCustomerBalances,
@@ -80,9 +81,9 @@ export type CustomerBalanceQuery = {
   forecastTo?: string;
 };
 
-function openInstallmentsWhere(forecastTo?: string) {
+function openInstallmentsWhere(sale: Prisma.SaleWhereInput, forecastTo?: string): Prisma.SaleInstallmentWhereInput {
   const cutoff = parseForecastCutoff(forecastTo);
-  return { paidAt: null, ...(cutoff ? dueByWhere(cutoff) : {}) };
+  return { paidAt: null, sale: { ...sale, ...NOT_LOST }, ...(cutoff ? dueByWhere(cutoff) : {}) };
 }
 
 export type CustomerWithBalance = WithBalance<
@@ -115,10 +116,7 @@ export async function getCustomersWithBalance(
   });
 
   const open = await db.saleInstallment.findMany({
-    where: {
-      ...openInstallmentsWhere(filters.forecastTo),
-      sale: { customerId: { in: customers.map((c) => c.id) } },
-    },
+    where: openInstallmentsWhere({ customerId: { in: customers.map((c) => c.id) } }, filters.forecastTo),
     select: { saleId: true, amountCents: true, dueDate: true, sale: { select: { customerId: true } } },
   });
 
@@ -137,7 +135,7 @@ export async function getCustomersWithBalance(
 export async function getOpenInstallmentsByCustomer(customerId: string, forecastTo?: string) {
   const db = await getWorkspaceDb();
   return db.saleInstallment.findMany({
-    where: { ...openInstallmentsWhere(forecastTo), sale: { customerId } },
+    where: openInstallmentsWhere({ customerId }, forecastTo),
     orderBy: [{ sale: { soldAt: "asc" } }, { number: "asc" }],
     select: {
       id: true,
@@ -195,6 +193,7 @@ export type CustomerReport = {
   totalCents: number;
   paidCents: number;
   pendingCents: number;
+  lostCents: number;
 };
 
 export async function getCustomerReport(
@@ -237,7 +236,9 @@ export async function getCustomerReport(
   });
 
   const totalCents = sales.reduce((sum, s) => sum + s.totalCents, 0);
-  const pendingCents = sales.reduce((sum, s) => sum + s.openCents, 0);
+  const openCents = sales.reduce((sum, s) => sum + s.openCents, 0);
+  const lostCents = sales.reduce((sum, s) => sum + (s.status === "LOST" ? s.openCents : 0), 0);
+  const pendingCents = openCents - lostCents;
 
   return {
     customer,
@@ -251,7 +252,8 @@ export async function getCustomerReport(
       openInstallments: s.installments,
     })),
     totalCents,
-    paidCents: totalCents - pendingCents,
+    paidCents: totalCents - openCents,
     pendingCents,
+    lostCents,
   };
 }

@@ -31,3 +31,7 @@ export async function seedParceledSale(input: {
     include: { installments: { orderBy: { number: "asc" } } },
   });
 }
+
+export async function markSaleLost(saleId: string) {
+  return testDb.sale.update({ where: { id: saleId }, data: { status: "LOST", lostAt: new Date() } });
+}

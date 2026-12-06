@@ -404,3 +404,49 @@ describe("getDashboardData — custo de produção + revenda combinados", () => 
     expect(result.trend.every((b) => b.realizada === 0 && b.prevista === 0)).toBe(true);
   });
 });
+
+describe("getDashboardData — venda perdida", () => {
+  beforeEach(async () => {
+    await resetDb();
+    context.workspaceId = (await createWorkspace("Confeitaria Perdas")).id;
+  });
+
+  it("a parte em aberto sai da receita prevista e do lucro presumido; o que foi pago continua realizado", async () => {
+    const workspaceId = context.workspaceId;
+    const refri = await testDb.item.create({
+      data: { name: "Refrigerante", unit: "UN", sellable: true, productionInput: false, workspaceId },
+    });
+    const purchase = await testDb.purchase.create({ data: { workspaceId } });
+    await testDb.purchaseItem.create({
+      data: { purchaseId: purchase.id, itemId: refri.id, quantity: 10, unit: "UN", pricePaidCents: 2000, workspaceId },
+    });
+    const customer = await testDb.customer.create({ data: { workspaceId, name: "Caloteiro" } });
+    const soldAt = new Date("2026-09-15T12:00:00.000Z");
+    await testDb.sale.create({
+      data: {
+        workspaceId, customerId: customer.id, status: "LOST", lostAt: soldAt, soldAt,
+        totalCents: 1000, openCents: 500, installmentCount: 2,
+        items: { create: [{ itemId: refri.id, quantity: 2, unitPriceSnapshot: 500, productNameSnapshot: "Refrigerante", workspaceId }] },
+        installments: {
+          create: [
+            { number: 1, amountCents: 500, dueDate: soldAt, paidAt: soldAt, workspaceId },
+            { number: 2, amountCents: 500, dueDate: new Date("2026-09-25T12:00:00.000Z"), workspaceId },
+          ],
+        },
+      },
+    });
+
+    const result = await getDashboardData({ from: new Date("2026-09-01"), to: new Date("2026-09-30"), status: "ALL" });
+
+    expect(result.kpis.paidRevenueCents).toBe(500);
+    expect(result.kpis.forecastRevenueCents).toBe(0);
+    expect(result.kpis.cogsCents).toBe(200);
+    expect(result.kpis.presumedCogsCents).toBe(200);
+    expect(result.kpis.presumedNetRevenueCents).toBe(300);
+    expect(result.trend.reduce((sum, b) => sum + b.prevista, 0)).toBe(0);
+    expect(result.trend.reduce((sum, b) => sum + b.realizada, 0)).toBe(5);
+    expect(result.topCustomers).toEqual([
+      expect.objectContaining({ name: "Caloteiro", revenueCents: 500 }),
+    ]);
+  });
+});

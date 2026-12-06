@@ -1,4 +1,5 @@
 import { getWorkspaceDb } from "@/server/tenant/context";
+import { NOT_LOST } from "@/server/sales/installments";
 
 export const CHARGE_IMAGE_MAX_IDS = 200;
 
@@ -38,7 +39,7 @@ export async function getChargeSelection(
   if (installmentIds.length === 0) return { status: "empty" };
 
   const installments = await db.saleInstallment.findMany({
-    where: { id: { in: installmentIds }, paidAt: null, sale: { customerId } },
+    where: { id: { in: installmentIds }, paidAt: null, sale: { customerId, ...NOT_LOST } },
     orderBy: [{ sale: { soldAt: "asc" } }, { number: "asc" }],
     select: {
       id: true,

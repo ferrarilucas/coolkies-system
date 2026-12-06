@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testDb, resetDb, createWorkspace } from "@/test/db";
-import { seedParceledSale } from "@/test/sales";
+import { markSaleLost, seedParceledSale } from "@/test/sales";
 import { scopedDb } from "@/server/tenant/extension";
 
 const context = { workspaceId: "" };
@@ -91,6 +91,12 @@ describe("getChargeSelection", () => {
   it("nenhuma válida → empty", async () => {
     expect(await getChargeSelection(ana, ["lixo"])).toEqual({ status: "empty" });
     expect(await getChargeSelection(ana, [])).toEqual({ status: "empty" });
+  });
+
+  it("parcelas de venda perdida → empty", async () => {
+    const sale = await seedParceledSale({ workspaceId, customerId: ana, parcels: [{ amountCents: 100, dueDate: null }] });
+    await markSaleLost(sale.id);
+    expect(await getChargeSelection(ana, [sale.installments[0].id])).toEqual({ status: "empty" });
   });
 
   it("só parcelas pagas → empty", async () => {

@@ -12,6 +12,7 @@ import {
 } from "date-fns";
 import type { Prisma } from "@prisma/client";
 import { getItemStock } from "./production";
+import { NOT_LOST } from "@/server/sales/installments";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tipos de filtro
@@ -296,16 +297,18 @@ export async function getDashboardData(filters: DashboardFilters) {
       saleRevenue = Math.round(matchedRaw * discountRatio);
     }
 
-    salesCount += 1;
-    soldUnits += saleQty;
-    productionCost += saleProductionCost;
-    resaleCost += saleResaleCost;
-    uncostedUnits += saleUncosted;
     const salePaidCents = sale.installments.reduce((s, i) => s + (i.paidAt ? i.amountCents : 0), 0);
     const paidShare = sale.totalCents > 0 ? salePaidCents / sale.totalCents : sale.status === "PAID" ? 1 : 0;
     const salePaidRevenue = Math.round(saleRevenue * paidShare);
+    const isLost = sale.status === "LOST";
+    const presumedShare = isLost ? paidShare : 1;
+    salesCount += 1;
+    soldUnits += saleQty;
+    productionCost += saleProductionCost * presumedShare;
+    resaleCost += saleResaleCost * presumedShare;
+    uncostedUnits += saleUncosted * presumedShare;
     paidRevenue += salePaidRevenue;
-    forecastRevenue += saleRevenue - salePaidRevenue;
+    forecastRevenue += isLost ? 0 : saleRevenue - salePaidRevenue;
     paidProductionCost += saleProductionCost * paidShare;
     paidProductionUnits += saleProductionQty * paidShare;
     paidResaleCost += saleResaleCost * paidShare;
@@ -330,7 +333,7 @@ export async function getDashboardData(filters: DashboardFilters) {
         revenue: 0,
         count: 0,
       };
-      entry.revenue += saleRevenue;
+      entry.revenue += isLost ? salePaidRevenue : saleRevenue;
       entry.count += 1;
       customerMap.set(customer.id, entry);
     }
@@ -387,8 +390,8 @@ export async function getDashboardData(filters: DashboardFilters) {
       sale: saleFilter,
       OR: [
         { paidAt: { gte: from, lte: to } },
-        { paidAt: null, dueDate: { gte: from, lte: to } },
-        { paidAt: null, dueDate: null, sale: { soldAt: { gte: from, lte: to } } },
+        { paidAt: null, dueDate: { gte: from, lte: to }, sale: NOT_LOST },
+        { paidAt: null, dueDate: null, sale: { soldAt: { gte: from, lte: to }, ...NOT_LOST } },
       ],
     },
     select: {
@@ -517,7 +520,7 @@ export async function getDashboardData(filters: DashboardFilters) {
       presumedCogsCents: presumedCogs,
       presumedNetRevenueCents: presumedNetRevenue,
       presumedMarginPct,
-      uncostedUnits,
+      uncostedUnits: Math.ceil(Math.round(uncostedUnits * 1e6) / 1e6),
       paidUncostedUnits: Math.ceil(Math.round(paidUncostedUnits * 1e6) / 1e6),
       unitCostCents: soldUnitCost != null ? Math.round(soldUnitCost) : null,
     },

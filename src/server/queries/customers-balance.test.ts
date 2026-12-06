@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { testDb, resetDb, createWorkspace, backfillSaleInstallments } from "@/test/db";
-import { seedParceledSale } from "@/test/sales";
+import { markSaleLost, seedParceledSale } from "@/test/sales";
 import { scopedDb } from "@/server/tenant/extension";
 
 const context = { workspaceId: "", userId: "" };
@@ -9,7 +9,7 @@ vi.mock("@/server/tenant/context", () => ({
   getWorkspaceDb: async () => scopedDb(context.workspaceId),
 }));
 
-const { getCustomersWithBalance, getOpenInstallmentsByCustomer, getCustomerSectors } =
+const { getCustomersWithBalance, getOpenInstallmentsByCustomer, getCustomerSectors, getCustomerReport } =
   await import("./customers");
 
 const YESTERDAY = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -85,6 +85,38 @@ describe("getCustomersWithBalance", () => {
     expect(anaRow?.pendingCents).toBe(3500);
     expect(anaRow?.pendingCount).toBe(2);
     expect(result.find((c) => c.id === bruno)?.pendingCents).toBe(0);
+  });
+
+  it("ignora vendas perdidas no saldo e nas parcelas em aberto do cliente", async () => {
+    await seedSale(ana, { totalCents: 1000, forecast: YESTERDAY });
+    const lost = await seedSale(ana, { totalCents: 2500, forecast: YESTERDAY });
+    await markSaleLost(lost.id);
+
+    const anaRow = (await getCustomersWithBalance({ situation: "all" })).find((c) => c.id === ana);
+    expect([anaRow?.pendingCents, anaRow?.pendingCount]).toEqual([1000, 1]);
+    expect((await getCustomersWithBalance({ situation: "overdue" })).map((c) => c.id)).toEqual([ana]);
+
+    await markSaleLost((await testDb.sale.findFirstOrThrow({ where: { customerId: ana, status: "PENDING" } })).id);
+    expect((await getCustomersWithBalance({ situation: "overdue" })).map((c) => c.id)).toEqual([]);
+    expect(await getOpenInstallmentsByCustomer(ana)).toEqual([]);
+  });
+
+  it("relatório separa o perdido do pago e do em aberto", async () => {
+    const lost = await seedParceledSale({
+      workspaceId: context.workspaceId,
+      customerId: ana,
+      parcels: [
+        { amountCents: 3000, dueDate: YESTERDAY, paidAt: YESTERDAY },
+        { amountCents: 7000, dueDate: YESTERDAY },
+      ],
+    });
+    await markSaleLost(lost.id);
+    await seedSale(ana, { totalCents: 2000 });
+    await seedSale(ana, { totalCents: 500, status: "PAID" });
+
+    const report = await getCustomerReport(ana, new Date(Date.now() - 7 * 86400000), new Date(Date.now() + 86400000));
+
+    expect([report?.totalCents, report?.paidCents, report?.pendingCents, report?.lostCents]).toEqual([12500, 3500, 2000, 7000]);
   });
 
   it("marca em atraso quem tem previsão vencida", async () => {

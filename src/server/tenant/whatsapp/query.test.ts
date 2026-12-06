@@ -5,6 +5,7 @@ const { db } = vi.hoisted(() => ({
   db: {
     user: { findUnique: vi.fn() },
     processedWebhookEvent: { createMany: vi.fn() },
+    saleInstallment: { aggregate: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -13,6 +14,7 @@ vi.mock("@/server/tenant/account", () => ({ hasAcceptedCurrentTerms: async () =>
 vi.mock("@/server/tenant/subscription", () => ({ canWriteInWorkspace: async () => true }));
 
 vi.mock("./sales", () => ({ hasSaleDraft: async () => false }));
+vi.mock("../extension", () => ({ scopedDb: () => db }));
 
 const phone = "5551999892403";
 const members = [
@@ -62,5 +64,18 @@ describe("workspace do WhatsApp", () => {
     db.user.findUnique.mockResolvedValue({ id: "user", members, sessions: [{ activeWorkspaceId: "removed" }] });
     await expect(handleWhatsAppRequest({ action: "access", phone, messageId: "m1" }))
       .resolves.toMatchObject({ status: "allowed", workspaceId: "a" });
+  });
+});
+
+describe("recebíveis do mês no WhatsApp", () => {
+  it("não soma parcelas de venda perdida", async () => {
+    db.saleInstallment.aggregate.mockResolvedValue({ _sum: { amountCents: 1500 }, _count: 1 });
+    await expect(handleWhatsAppRequest({ action: "month_receivables", phone, workspaceId: "b" }))
+      .resolves.toMatchObject({ status: "done", text: expect.stringContaining("1 pendências") });
+    expect(db.saleInstallment.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ paidAt: null, sale: { workspaceId: "b", status: { not: "LOST" } } }),
+      }),
+    );
   });
 });

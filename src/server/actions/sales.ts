@@ -6,7 +6,7 @@ import { writeBlocked, getScopedDb } from "@/server/tenant/context";
 import { StockMovementType } from "@prisma/client";
 import { parsePaymentChoice, planPayment, type PaymentFields } from "@/lib/installments";
 import { CUSTOMER_NOT_FOUND, CUSTOMER_REQUIRED, isSaleCustomerLinkError, requireSaleCustomer, SaleCustomerError } from "@/server/sales/customer";
-import { syncSaleSummary, toPlans, writeInstallments } from "@/server/sales/installments";
+import { NOT_LOST, syncSaleSummary, toPlans, writeInstallments } from "@/server/sales/installments";
 import { allocate, allocationMatches, type ExpectedPartial, type ExpectedRow, type RemainderChoice } from "@/lib/partial-payment";
 import {
   applyPartial,
@@ -185,8 +185,9 @@ export async function updateSale(id: string, formData: FormData): Promise<Action
       const customer = await requireSaleCustomer(tx, workspaceId, customerId);
       const previousSale = await tx.sale.findFirstOrThrow({
         where: { id, workspaceId },
-        select: { customerId: true },
+        select: { customerId: true, status: true },
       });
+      if (previousSale.status === "LOST") return { ok: false as const, error: SALE_LOST_LOCKED };
       const existing = await tx.saleInstallment.findMany({ where: { saleId: id }, orderBy: { number: "asc" } });
       const planned = planPayment(choice, totalCents, toPlans(existing), new Date());
       if (!planned.ok) return planned;
@@ -234,6 +235,16 @@ export async function updateSale(id: string, formData: FormData): Promise<Action
   }
 }
 
+const SALE_LOST_LOCKED = "Venda perdida. Reabra a venda antes de alterar.";
+
+async function lostSaleError(
+  db: Awaited<ReturnType<typeof getScopedDb>>["db"],
+  installmentIds: string[],
+): Promise<{ ok: false; error: string } | null> {
+  const lost = await db.saleInstallment.count({ where: { id: { in: installmentIds }, sale: { status: "LOST" } } });
+  return lost > 0 ? { ok: false, error: SALE_LOST_LOCKED } : null;
+}
+
 function revalidatePayments() {
   revalidatePath("/sales");
   revalidatePath("/customers");
@@ -254,10 +265,10 @@ export async function payInstallments(
   if (blocked) return blocked;
 
   const candidates = await db.saleInstallment.findMany({
-    where: { id: { in: installmentIds }, paidAt: null },
+    where: { id: { in: installmentIds }, paidAt: null, sale: NOT_LOST },
     select: { saleId: true },
   });
-  if (candidates.length === 0) return { ok: false, error: PAY_NONE_OPEN };
+  if (candidates.length === 0) return (await lostSaleError(db, installmentIds)) ?? { ok: false, error: PAY_NONE_OPEN };
   const saleIds = [...new Set(candidates.map((i) => i.saleId))];
 
   try {
@@ -265,7 +276,7 @@ export async function payInstallments(
       async (tx) => {
         await lockSales(tx, workspaceId, saleIds);
         const open = await tx.saleInstallment.findMany({
-          where: { id: { in: installmentIds }, saleId: { in: saleIds }, paidAt: null },
+          where: { id: { in: installmentIds }, saleId: { in: saleIds }, paidAt: null, sale: NOT_LOST },
           select: { id: true, saleId: true, amountCents: true },
         });
         if (open.length === 0) throw new PayAbort(RACE_ERROR);
@@ -363,9 +374,13 @@ export async function receivePayment(input: {
   if (blocked) return blocked;
 
   const open = await db.saleInstallment.findMany({
-    where: { id: { in: installmentIds }, paidAt: null },
+    where: { id: { in: installmentIds }, paidAt: null, sale: NOT_LOST },
     select: { id: true, saleId: true, number: true, amountCents: true, dueDate: true, sale: { select: { soldAt: true } } },
   });
+  if (open.length < installmentIds.length) {
+    const lost = await lostSaleError(db, installmentIds);
+    if (lost) return lost;
+  }
   const openCents = open.reduce((sum, i) => sum + i.amountCents, 0);
   if (openCents < amountCents && open.length < installmentIds.length) return { ok: false, error: RACE_ERROR };
 
@@ -394,9 +409,11 @@ export async function receivePayment(input: {
       async (tx) => {
         const locked = await lockSales(tx, workspaceId, touchedSaleIds);
         if (locked !== touchedSaleIds.length) throw new ReceiveAbort(RACE_ERROR);
+        const lostLocked = await tx.sale.count({ where: { id: { in: touchedSaleIds }, status: "LOST" } });
+        if (lostLocked > 0) throw new ReceiveAbort(SALE_LOST_LOCKED);
         if (expected !== undefined) {
           const fresh = await tx.saleInstallment.findMany({
-            where: { id: { in: installmentIds }, paidAt: null },
+            where: { id: { in: installmentIds }, paidAt: null, sale: NOT_LOST },
             select: { id: true, number: true, amountCents: true, dueDate: true, sale: { select: { soldAt: true } } },
           });
           const realloc = allocate(
@@ -476,10 +493,12 @@ async function unpayLocked(
   seenPaid = false,
 ): Promise<ActionResult<Unpaid>> {
   const candidates = await db.saleInstallment.findMany({
-    where: { id: { in: installmentIds }, paidAt: { not: null } },
+    where: { id: { in: installmentIds }, paidAt: { not: null }, sale: NOT_LOST },
     select: { saleId: true },
   });
-  if (candidates.length === 0) return { ok: false, error: seenPaid ? UNPAY_RACE : UNPAY_FAILED };
+  if (candidates.length === 0) {
+    return (await lostSaleError(db, installmentIds)) ?? { ok: false, error: seenPaid ? UNPAY_RACE : UNPAY_FAILED };
+  }
   const saleIds = [...new Set(candidates.map((i) => i.saleId))];
 
   try {
@@ -487,7 +506,7 @@ async function unpayLocked(
       async (tx) => {
         await lockSales(tx, workspaceId, saleIds);
         const rows = await tx.saleInstallment.findMany({
-          where: { id: { in: installmentIds }, saleId: { in: saleIds }, paidAt: { not: null } },
+          where: { id: { in: installmentIds }, saleId: { in: saleIds }, paidAt: { not: null }, sale: NOT_LOST },
           select: { id: true, saleId: true, amountCents: true },
         });
         if (rows.length === 0) throw new UnpayAbort(UNPAY_RACE);
@@ -539,9 +558,10 @@ export async function unpayLastInstallment(
   const last = await db.saleInstallment.findFirst({
     where: { saleId, paidAt: { not: null } },
     orderBy: [{ paidAt: "desc" }, { number: "desc" }],
-    select: { id: true },
+    select: { id: true, sale: { select: { status: true } } },
   });
   if (!last) return { ok: false, error: "Esta venda não tem parcela paga." };
+  if (last.sale.status === "LOST") return { ok: false, error: SALE_LOST_LOCKED };
 
   const res = await unpayLocked(db, workspaceId, [last.id], true);
   if (!res.ok || !res.data) return { ok: false, error: res.error };
@@ -577,8 +597,9 @@ export async function unpayLastCollection(
 
   const batch = await db.saleInstallment.findMany({
     where: { sale: { customerId }, paidAt: latest.paidAt },
-    select: { id: true },
+    select: { id: true, sale: { select: { status: true } } },
   });
+  if (batch.some((i) => i.sale.status === "LOST")) return { ok: false, error: SALE_LOST_LOCKED };
 
   const res = await unpayLocked(
     db,

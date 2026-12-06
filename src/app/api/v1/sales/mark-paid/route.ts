@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { endOfDay } from "date-fns";
 import type { Prisma } from "@prisma/client";
 import { getMcpWorkspaceContext, assertMcpCanWrite, mcpErrorResponse } from "@/server/tenant/mcp-context";
-import { dueByWhere, syncSaleSummary } from "@/server/sales/installments";
+import { dueByWhere, NOT_LOST, syncSaleSummary } from "@/server/sales/installments";
 import { lockSales } from "@/server/sales/partial-payment";
 
 function stringList(value: unknown): string[] | null {
@@ -25,10 +25,10 @@ export async function POST(request: NextRequest) {
     }
 
     const target: Prisma.SaleInstallmentWhereInput = installmentIds
-      ? { id: { in: installmentIds }, paidAt: null }
+      ? { id: { in: installmentIds }, paidAt: null, sale: NOT_LOST }
       : {
           paidAt: null,
-          sale: customerId ? { customerId } : { id: { in: saleId ? [saleId] : saleIds! } },
+          sale: customerId ? { customerId, ...NOT_LOST } : { id: { in: saleId ? [saleId] : saleIds! }, ...NOT_LOST },
         };
     const where: Prisma.SaleInstallmentWhereInput = installmentIds
       ? target
@@ -49,16 +49,24 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Nenhuma parcela em aberto encontrada." }, { status: 404 });
     }
 
-    await context.db.$transaction(async (tx) => {
+    const paid = await context.db.$transaction(async (tx) => {
       await lockSales(tx, context.workspaceId, [...new Set(open.map((i) => i.saleId))]);
+      const fresh = await tx.saleInstallment.findMany({
+        where: { id: { in: open.map((i) => i.id) }, paidAt: null, sale: NOT_LOST },
+        select: { id: true, saleId: true, amountCents: true },
+      });
       await tx.saleInstallment.updateMany({
-        where: { id: { in: open.map((i) => i.id) }, paidAt: null },
+        where: { id: { in: fresh.map((i) => i.id) } },
         data: { paidAt: new Date() },
       });
-      await syncSaleSummary(tx, [...new Set(open.map((i) => i.saleId))]);
+      await syncSaleSummary(tx, [...new Set(fresh.map((i) => i.saleId))]);
+      return fresh;
     });
 
-    return Response.json({ count: open.length, totalCents: open.reduce((sum, i) => sum + i.amountCents, 0) });
+    if (paid.length === 0) {
+      return Response.json({ error: "As parcelas mudaram enquanto você pagava. Consulte de novo." }, { status: 409 });
+    }
+    return Response.json({ count: paid.length, totalCents: paid.reduce((sum, i) => sum + i.amountCents, 0) });
   } catch (e) {
     return mcpErrorResponse(e);
   }
