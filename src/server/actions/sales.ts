@@ -279,7 +279,10 @@ export async function payInstallments(
           where: { id: { in: installmentIds }, saleId: { in: saleIds }, paidAt: null, sale: NOT_LOST },
           select: { id: true, saleId: true, amountCents: true },
         });
-        if (open.length === 0) throw new PayAbort(RACE_ERROR);
+        if (open.length === 0) {
+          const lost = await tx.sale.count({ where: { id: { in: saleIds }, status: "LOST" } });
+          throw new PayAbort(lost > 0 ? SALE_LOST_LOCKED : RACE_ERROR);
+        }
         await tx.saleInstallment.updateMany({
           where: { id: { in: open.map((i) => i.id) }, paidAt: null },
           data: { paidAt: new Date() },

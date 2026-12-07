@@ -75,7 +75,7 @@ describe("venda que vira perdida entre a checagem e o lock", () => {
   it("payInstallments não paga", async () => {
     const s = await sale();
     race.saleId = s.id;
-    expect(await payInstallments([s.installments[1].id])).toMatchObject({ ok: false });
+    expect(await payInstallments([s.installments[1].id])).toEqual({ ok: false, error: LOCKED });
     await stillLostAndUnpaid(s.id);
   });
 
